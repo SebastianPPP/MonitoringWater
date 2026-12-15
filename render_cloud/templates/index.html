@@ -21,15 +21,30 @@
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
         body { background: var(--bg); color: var(--text); padding: 16px; }
         header {
-            display: flex; justify-content: space-between; align-items: center;
+            display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center;
             background: var(--card); padding: 14px 20px; border-radius: 10px; margin-bottom: 16px;
             border: 1px solid #334155;
         }
+        .header-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
         .badge {
             padding: 6px 14px; border-radius: 20px; font-weight: bold; font-size: 0.85rem;
         }
         .online { background: rgba(34, 197, 94, 0.2); color: var(--ok); border: 1px solid var(--ok); }
         .offline { background: rgba(239, 68, 68, 0.2); color: var(--danger); border: 1px solid var(--danger); }
+
+        .btn-rec {
+            padding: 8px 16px; border-radius: 8px; border: none; font-weight: 600; cursor: pointer;
+            font-size: 0.9rem; transition: 0.2s; display: flex; align-items: center; gap: 8px;
+        }
+        .btn-rec.idle { background: #334155; color: var(--text); border: 1px solid #475569; }
+        .btn-rec.idle:hover { background: #475569; }
+        .btn-rec.active { background: var(--danger); color: white; animation: pulse 1.6s infinite; }
+
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.6); }
+            70% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
 
         .grid-kpi {
             display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -44,19 +59,34 @@
         .main-grid {
             display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px;
         }
-        @media (max-width: 900px) { .main-grid { grid-template-columns: 1fr; } }
+        .bottom-grid {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+        }
+        @media (max-width: 900px) {
+            .main-grid, .bottom-grid { grid-template-columns: 1fr; }
+        }
 
         #map { height: 340px; border-radius: 8px; width: 100%; }
         .chart-container { height: 340px; position: relative; }
 
         .alerts-box {
-            max-height: 200px; overflow-y: auto; font-family: monospace; font-size: 0.9rem;
+            max-height: 240px; overflow-y: auto; font-family: monospace; font-size: 0.88rem;
         }
         .alert-item {
             padding: 8px 12px; border-left: 4px solid var(--danger);
             background: rgba(239, 68, 68, 0.1); margin-bottom: 6px; border-radius: 4px;
         }
         .no-alerts { color: var(--muted); font-style: italic; }
+
+        table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+        th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #334155; }
+        th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }
+        .btn-csv {
+            display: inline-block; padding: 4px 10px; background: rgba(56, 189, 248, 0.15);
+            color: var(--accent); border: 1px solid var(--accent); border-radius: 5px;
+            text-decoration: none; font-weight: 600; font-size: 0.8rem;
+        }
+        .btn-csv:hover { background: var(--accent); color: #0f172a; }
     </style>
 </head>
 <body>
@@ -64,9 +94,15 @@
 <header>
     <div>
         <h2>USV Water Monitor — Centrum Telemetrii</h2>
-        <small style="color: var(--muted);">Ostatni pakiet: <span id="last-seen">brak danych</span></small>
+        <small style="color: var(--muted);">
+            Ostatni pakiet: <span id="last-seen">brak danych</span>
+            <span id="rec-info" style="margin-left: 12px; color: var(--warn);"></span>
+        </small>
     </div>
-    <div id="status-badge" class="badge offline">OFFLINE</div>
+    <div class="header-controls">
+        <button id="rec-btn" class="btn-rec idle" onclick="toggleRecording()">● Rozpocznij zapis misji</button>
+        <div id="status-badge" class="badge offline">OFFLINE</div>
+    </div>
 </header>
 
 <div class="grid-kpi">
@@ -106,15 +142,38 @@
     </div>
 </div>
 
-<div class="card">
-    <h3 style="margin-bottom: 10px;">Dziennik Alarmów</h3>
-    <div class="alerts-box" id="alerts-list">
-        <div class="no-alerts">Brak zarejestrowanych alarmów.</div>
+<div class="bottom-grid">
+    <div class="card">
+        <h3 style="margin-bottom: 10px;">Dziennik Alarmów</h3>
+        <div class="alerts-box" id="alerts-list">
+            <div class="no-alerts">Brak zarejestrowanych alarmów.</div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <h3>Zapisane Misje (Neon PostgreSQL)</h3>
+            <button onclick="loadMissions()" style="background:none; border:1px solid #475569; color:var(--muted); padding:3px 8px; border-radius:4px; cursor:pointer;">Odśwież</button>
+        </div>
+        <div style="max-height: 240px; overflow-y: auto;">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID Misji</th>
+                        <th>Punkty</th>
+                        <th>Śr. czystość</th>
+                        <th>Eksport</th>
+                    </tr>
+                </thead>
+                <tbody id="missions-body">
+                    <tr><td colspan="4" class="no-alerts">Ładowanie listy misji...</td></tr>
+                </tbody>
+            </table>
+        </div>
     </div>
 </div>
 
 <script>
-    // Inicjalizacja mapy (domyślnie okolice Gdańska)
     const map = L.map('map').setView([54.3717, 18.6124], 15);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; OpenStreetMap'
@@ -122,7 +181,6 @@
     const droneMarker = L.marker([54.3717, 18.6124]).addTo(map).bindPopup("USV Monitoring");
     let firstFix = true;
 
-    // Inicjalizacja wykresu Chart.js
     const ctx = document.getElementById('specChart').getContext('2d');
     const specChart = new Chart(ctx, {
         type: 'line',
@@ -156,19 +214,97 @@
         }
     });
 
+    function getApiKey() {
+        let key = localStorage.getItem('usv_api_key');
+        if (!key) {
+            key = prompt("Podaj klucz DRONE_API_KEY (taki sam jak ustawiony na Renderze):");
+            if (key) localStorage.setItem('usv_api_key', key.trim());
+        }
+        return key || "";
+    }
+
+    async function toggleRecording() {
+        const apiKey = getApiKey();
+        if (!apiKey) return;
+
+        try {
+            const res = await fetch('/api/recording/toggle', {
+                method: 'POST',
+                headers: { 'X-API-Key': apiKey }
+            });
+
+            if (res.status === 401) {
+                localStorage.removeItem('usv_api_key');
+                alert("Nieprawidłowy klucz API! Spróbuj ponownie i wpisz poprawny DRONE_API_KEY.");
+                return;
+            }
+
+            const state = await res.json();
+            if (state.error) {
+                alert("Błąd: " + state.error);
+                return;
+            }
+
+            updateRecordingUI(state);
+            if (!state.active) {
+                loadMissions();
+            }
+        } catch (err) {
+            alert("Błąd połączenia z serwerem.");
+        }
+    }
+
+    function updateRecordingUI(rec) {
+        const btn = document.getElementById('rec-btn');
+        const info = document.getElementById('rec-info');
+        if (rec && rec.active) {
+            btn.className = 'btn-rec active';
+            btn.textContent = '■ Zakończ zapis misji';
+            info.textContent = `NAGRYWANIE: ${rec.mission_id} (${rec.points_saved} pkt)`;
+        } else {
+            btn.className = 'btn-rec idle';
+            btn.textContent = '● Rozpocznij zapis misji';
+            info.textContent = '';
+        }
+    }
+
+    async function loadMissions() {
+        try {
+            const res = await fetch('/api/missions');
+            const data = await res.json();
+            const tbody = document.getElementById('missions-body');
+
+            if (!data.missions || data.missions.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" class="no-alerts">Brak zapisanych misji w bazie.</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = data.missions.map(m => `
+                <tr>
+                    <td><strong>${m.mission_id}</strong><br><small style="color:var(--muted)">${m.started_at}</small></td>
+                    <td>${m.points_count}</td>
+                    <td>${m.avg_purity}%</td>
+                    <td><a class="btn-csv" href="/api/export/${m.mission_id}">Pobierz CSV</a></td>
+                </tr>
+            `).join('');
+        } catch (err) {
+            console.error('Błąd ładowania misji:', err);
+        }
+    }
+
     async function fetchTelemetry() {
         try {
             const res = await fetch('/api/status');
             const data = await res.json();
             const cur = data.current;
 
-            // Status
+            updateRecordingUI(data.recording);
+
             const badge = document.getElementById('status-badge');
             badge.textContent = cur.status;
             badge.className = 'badge ' + (cur.status === 'ONLINE' ? 'online' : 'offline');
             document.getElementById('last-seen').textContent = cur.last_seen || 'brak danych';
 
-            // KPI
             const purity = cur.spectrometer.purity_index ?? 0;
             const purityEl = document.getElementById('kpi-purity');
             purityEl.textContent = purity.toFixed(1) + ' %';
@@ -180,7 +316,6 @@
             document.getElementById('kpi-bat').textContent = (cur.system.battery_pct ?? 0) + ' %';
             document.getElementById('kpi-mode').textContent = cur.system.mode || 'IDLE';
 
-            // Mapa
             if (cur.gps && cur.gps.lat && cur.gps.lon) {
                 const pos = [cur.gps.lat, cur.gps.lon];
                 droneMarker.setLatLng(pos);
@@ -190,7 +325,6 @@
                 }
             }
 
-            // Wykres
             if (data.history && data.history.length > 0) {
                 specChart.data.labels = data.history.map(h => h.time);
                 specChart.data.datasets[0].data = data.history.map(h => h.purity);
@@ -198,7 +332,6 @@
                 specChart.update('none');
             }
 
-            // Alarmy
             const alertsBox = document.getElementById('alerts-list');
             if (data.alerts && data.alerts.length > 0) {
                 alertsBox.innerHTML = data.alerts.map(a => `<div class="alert-item">${a}</div>`).join('');
@@ -210,6 +343,7 @@
 
     setInterval(fetchTelemetry, 2000);
     fetchTelemetry();
+    loadMissions();
 </script>
 </body>
 </html>
